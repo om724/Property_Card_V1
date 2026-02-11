@@ -3,3 +3,6 @@ node_modules
 user_data
 .env
 .venv
+__pycache__
+debug_screenshots
+downloads

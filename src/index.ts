@@ -2,11 +2,11 @@ import { Hono } from 'hono';
 import { serveStatic } from 'hono/bun';
 import postgres from 'postgres';
 import amqp from 'amqplib';
+
 import Razorpay from 'razorpay';
 import crypto from 'crypto';
 import { existsSync, mkdirSync } from 'fs';
 import 'dotenv/config';
-
 
 const app = new Hono();
 const RZP_ID = process.env.RZP_ID!;
@@ -48,9 +48,13 @@ app.use('*', serveStatic({
 app.get('/files/:filename', async (c) => {
     const filename = c.req.param('filename');
     const path = `./downloads/${filename}`;
+
     if (existsSync(path)) {
         return new Response(Bun.file(path), {
-            headers: { 'Content-Type': 'application/pdf' }
+            headers: { 
+                'Content-Type': 'application/pdf',
+                'Content-Disposition': `attachment; filename="${filename}"`
+            }
         });
     }
     return c.text('Not Found', 404);
@@ -71,7 +75,7 @@ app.post('/api/pay/create-order', async (c) => {
 // Verify Payment and Add to Queue
 app.post('/api/request', async (c) => {
     const body = await c.req.json();
-    const { district, taluka, village, mutation_no, razorpay_payment_id, razorpay_order_id, razorpay_signature } = body;
+    const { region,district, office, village,cts_no, razorpay_payment_id, razorpay_order_id, razorpay_signature } = body;
 
     // Verify Signature
     const hmac = crypto.createHmac('sha256', RZP_SECRET);
@@ -83,19 +87,20 @@ app.post('/api/request', async (c) => {
     try {
         // 1. Insert into DB with status 'processing'
         const [request] = await sql`
-            INSERT INTO extraction_requests (district, taluka, village, mutation_no, payment_id, status, doc_type)
-            VALUES (${district}, ${taluka}, ${village}, ${mutation_no}, ${razorpay_payment_id}, 'processing', 'FERFAR')
+            INSERT INTO extraction_requests (region,district,office,village, cts_no, payment_id, status, doc_type)
+            VALUES (${region},${district}, ${office}, ${village}, ${cts_no}, ${razorpay_payment_id}, 'processing', 'PROPERTY CARD')
             RETURNING id
         `;
 
         // 2. Send the job to RabbitMQ for worker.py to pick up
         const task = { 
             id: request.id, 
+            region,
             district, 
-            taluka, 
+            office,
             village, 
-            mutation_no, 
-            doc_type: 'FERFAR' 
+            cts_no, 
+            doc_type: 'PROPERTY CARD' 
         };
 
         channel.sendToQueue('task_queue', Buffer.from(JSON.stringify(task)), { persistent: true });
